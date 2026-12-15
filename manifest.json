@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Gemini Chat Exporter (Free & Local)",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "免费开源、纯本地运行的 Google Gemini 对话导出工具：支持当前对话一键导出/复制 Markdown，以及历史对话列表勾选批量导出（ZIP 打包 & 防重复跳过）。",
   "permissions": [
     "storage",

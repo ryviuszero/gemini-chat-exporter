@@ -8,7 +8,7 @@
  * 4. Fast SPA sidebar switching + URL fallback for batch export
  */
 (function () {
-  const CONTENT_VERSION = '1.3.2';
+  const CONTENT_VERSION = '1.3.3';
 
   if (window.__GEMINI_EXPORTER_VERSION__ === CONTENT_VERSION) return;
   if (typeof window.__GEMINI_EXPORTER_CLEANUP__ === 'function') {
@@ -199,7 +199,7 @@
     const seenInPage = new Set();
 
     function collectChatRows(node, depth = 0) {
-      if (!Array.isArray(node) || depth > 4) return;
+      if (!Array.isArray(node) || depth > 6) return;
 
       // Detect a single conversation row: ["c_<id>", "<title>", ...]
       if (
@@ -295,7 +295,23 @@
       return null;
     }
 
-    return parseMaZiqcPayload(payloads[0]);
+    // Merge all wrb.fr frames in case Google splits pinned & recent into separate frames
+    const mergedItems = [];
+    const seenIds = new Set();
+    let nextCursor = '';
+    for (const p of payloads) {
+      const parsed = parseMaZiqcPayload(p);
+      for (const it of parsed.items) {
+        if (!seenIds.has(it.id)) {
+          seenIds.add(it.id);
+          mergedItems.push(it);
+        }
+      }
+      if (!nextCursor && parsed.nextCursor) {
+        nextCursor = parsed.nextCursor;
+      }
+    }
+    return { items: mergedItems, nextCursor };
   }
 
   async function fetchAllChatsViaRpc(wizTokens = {}, maxPages = 250) {
@@ -343,93 +359,105 @@
 
     const rpcMap = new Map();
 
-    // Also probe pinned conversations ([20, null, [0, null, 2]]) so pinned chats are never missed
-    try {
-      const pinnedRes = await callMaZiqcSinglePage(workingEndpoint, tokens, [
-        20,
-        null,
-        [0, null, 2]
-      ]);
-      if (pinnedRes && pinnedRes.items.length > 0) {
-        for (const item of pinnedRes.items) {
-          if (!rpcMap.has(item.id)) {
-            rpcMap.set(item.id, { ...item, pinned: true, order: rpcMap.size });
-          }
-        }
-      }
-    } catch (_) {}
-
-    for (const item of firstPageResult.items) {
-      if (!rpcMap.has(item.id)) {
-        rpcMap.set(item.id, { ...item, order: rpcMap.size });
-      }
-    }
-
-    notifyScanProgress({
-      mode: 'rpc',
-      page: 1,
-      count: rpcMap.size,
-      hasMore: Boolean(firstPageResult.nextCursor)
-    });
-
-    let cursor = firstPageResult.nextCursor;
-    const seenCursors = new Set();
-    let zeroNewPages = 0;
-
-    for (let page = 2; page <= maxPages && cursor && !abortScanRequested; page++) {
-      if (seenCursors.has(cursor)) break;
-      seenCursors.add(cursor);
-
-      await sleep(110);
-      if (abortScanRequested) break;
-
-      let nextRes = null;
-      try {
-        nextRes = await callMaZiqcSinglePage(workingEndpoint, tokens, [
-          workingSize,
-          cursor,
-          [0, null, 1]
-        ]);
-      } catch (err) {
-        // Retry once with pageSize=20 on transient error
-        await sleep(350);
+    // Helper to paginate any MaZiqc filter bucket completely without stopping early on sparse/empty pages
+    const paginateBucket = async (filterSuffix, initialRes = null, isPinned = false) => {
+      let pageRes = initialRes;
+      let pageNum = 1;
+      if (!pageRes) {
         try {
-          nextRes = await callMaZiqcSinglePage(workingEndpoint, tokens, [
-            20,
-            cursor,
-            [0, null, 1]
-          ]);
+          const args = filterSuffix === undefined
+            ? [50, null]
+            : [workingSize, null, filterSuffix];
+          pageRes = await callMaZiqcSinglePage(workingEndpoint, tokens, args);
         } catch (_) {
-          break;
+          return;
         }
       }
+      if (!pageRes) return;
 
-      if (!nextRes || nextRes.items.length === 0) {
-        break;
-      }
-
-      const beforeSize = rpcMap.size;
-      for (const item of nextRes.items) {
+      for (const item of pageRes.items) {
         if (!rpcMap.has(item.id)) {
-          rpcMap.set(item.id, { ...item, order: rpcMap.size });
+          rpcMap.set(item.id, { ...item, pinned: isPinned, order: rpcMap.size });
         }
       }
 
       notifyScanProgress({
         mode: 'rpc',
-        page,
+        page: pageNum,
         count: rpcMap.size,
-        hasMore: Boolean(nextRes.nextCursor)
+        hasMore: Boolean(pageRes.nextCursor)
       });
 
-      if (rpcMap.size === beforeSize) {
-        zeroNewPages++;
-        if (zeroNewPages >= 2) break;
-      } else {
-        zeroNewPages = 0;
-      }
+      let cursor = pageRes.nextCursor;
+      const seenCursors = new Set();
+      let consecutiveZeroNew = 0;
 
-      cursor = nextRes.nextCursor;
+      while (cursor && pageNum < maxPages && !abortScanRequested) {
+        if (seenCursors.has(cursor)) break;
+        seenCursors.add(cursor);
+        pageNum++;
+
+        await sleep(110);
+        if (abortScanRequested) break;
+
+        let nextRes = null;
+        try {
+          const args = filterSuffix === undefined
+            ? [50, cursor]
+            : [workingSize, cursor, filterSuffix];
+          nextRes = await callMaZiqcSinglePage(workingEndpoint, tokens, args);
+        } catch (_) {
+          await sleep(350);
+          try {
+            const retryArgs = filterSuffix === undefined
+              ? [20, cursor]
+              : [20, cursor, filterSuffix];
+            nextRes = await callMaZiqcSinglePage(workingEndpoint, tokens, retryArgs);
+          } catch (__) {
+            break;
+          }
+        }
+
+        if (!nextRes) break;
+
+        const beforeSize = rpcMap.size;
+        for (const item of nextRes.items) {
+          if (!rpcMap.has(item.id)) {
+            rpcMap.set(item.id, { ...item, pinned: isPinned, order: rpcMap.size });
+          }
+        }
+
+        notifyScanProgress({
+          mode: 'rpc',
+          page: pageNum,
+          count: rpcMap.size,
+          hasMore: Boolean(nextRes.nextCursor)
+        });
+
+        // Do NOT break immediately on an empty page if nextCursor still exists (sparse pages after deletions)
+        if (rpcMap.size === beforeSize) {
+          consecutiveZeroNew++;
+          if (consecutiveZeroNew >= 5) break;
+        } else {
+          consecutiveZeroNew = 0;
+        }
+
+        cursor = nextRes.nextCursor;
+      }
+    };
+
+    // 1. Pinned chats bucket ([0, null, 2])
+    await paginateBucket([0, null, 2], null, true);
+
+    // 2. Primary recent chats bucket ([0, null, 1]) using already-fetched page 1
+    await paginateBucket([0, null, 1], firstPageResult, false);
+
+    // 3. Unfiltered / catch-all buckets ([0, null, 0] and default [50, null]) to catch any excluded types
+    if (!abortScanRequested) {
+      await paginateBucket([0, null, 0], null, false);
+    }
+    if (!abortScanRequested) {
+      await paginateBucket(undefined, null, false);
     }
 
     return {
@@ -974,6 +1002,8 @@
 
     const itemSelector = [
       '[data-test-id="conversation"]',
+      '[data-test-id*="conversation"]',
+      'conversations-list a',
       'a[href*="/app/"]',
       'a[href*="/gem/"]',
       '.conversation-items-container .conversation',

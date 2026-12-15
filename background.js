@@ -32,7 +32,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   }
 });
 
-const REQUIRED_CONTENT_VERSION = '1.3.2';
+const REQUIRED_CONTENT_VERSION = '1.3.3';
 const verifiedTabs = new Set();
 const injectingTabs = new Map();
 
