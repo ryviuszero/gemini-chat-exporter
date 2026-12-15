@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Chat Exporter</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup-wrap">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="logo" class="logo" />
+        <div>
+          <h1>Gemini 导出助手</h1>
+          <span class="badge-free">免费本地版</span>
+        </div>
+      </div>
+      <button id="openOptionsTop" class="icon-btn" title="打开设置与批量导出">⚙️</button>
+    </header>
+
+    <section id="activeChatCard" class="card">
+      <div class="card-label">当前标签页状态</div>
+      <div id="chatTitle" class="chat-title">正在检测 Gemini 页面...</div>
+      <div id="chatMeta" class="chat-meta"></div>
+
+      <div id="currentActions" class="actions-group">
+        <button id="btnExportCurrent" class="btn btn-primary" disabled>
+          ⬇️ 一键导出当前对话 (.md)
+        </button>
+        <button id="btnCopyCurrent" class="btn btn-secondary" disabled>
+          📋 复制 Markdown 到剪贴板
+        </button>
+      </div>
+
+      <div id="notGeminiActions" class="actions-group hidden">
+        <button id="btnOpenGemini" class="btn btn-secondary">
+          ↗️ 前往 gemini.google.com
+        </button>
+      </div>
+    </section>
+
+    <section class="batch-entry">
+      <button id="btnOpenBatch" class="btn btn-accent">
+        🗂️ 历史对话列表勾选批量导出 →
+      </button>
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <footer class="footer">
+      <span id="historyStat">已记录导出 0 条对话</span>
+      <span>100% 本地处理</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini 批量对话导出中心 - 免费本地版</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <div class="brand-row">
+        <img src="icons/icon48.png" alt="Logo" class="brand-icon" />
+        <div>
+          <h1>Gemini 历史对话批量导出中心</h1>
+          <p class="subtitle">无订阅 · 无数量限制 · 100% 浏览器本地解析与打包</p>
+        </div>
+      </div>
+      <div class="topbar-badges">
+        <span class="pill pill-green">永久免费版</span>
+        <select id="geminiTabSelect" class="select tab-select hidden" title="选择要连接的 Gemini 标签页/账号"></select>
+        <span id="geminiTabStatus" class="pill pill-neutral">正在检测 Gemini 标签页...</span>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <!-- Left Column: Batch Discovery & Selective Export -->
+      <section class="panel batch-panel">
+        <div class="panel-header">
+          <div>
+            <h2>1. 扫描并勾选历史对话</h2>
+            <p class="hint">请保持至少一个已登录的 <code>gemini.google.com</code> 标签页处于打开状态。</p>
+          </div>
+          <div class="scan-actions">
+            <button id="btnScanVisible" class="btn btn-secondary">
+              🔍 仅扫描侧边栏首屏
+            </button>
+            <button id="btnScanAll" class="btn btn-primary">
+              ⏬ 拉取全部历史对话（分页全量）
+            </button>
+            <button id="btnStopScan" class="btn btn-danger hidden">
+              ⏹ 停止拉取
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Selection Toolbar -->
+        <div class="toolbar">
+          <div class="toolbar-row">
+            <input
+              type="search"
+              id="searchInput"
+              class="input search-input"
+              placeholder="按对话标题或 ID 搜索过滤..."
+            />
+            <select id="selSortOrder" class="select sort-select" title="列表排序方式">
+              <option value="gemini" selected>按 Gemini 原列表顺序（最新在前）</option>
+              <option value="newest">按更新时间：最新在前</option>
+              <option value="oldest">按更新时间：最早在前</option>
+            </select>
+            <div class="filter-tabs" id="filterTabs">
+              <button type="button" data-filter="all" class="tab-btn active">全部 (<span id="countAll">0</span>)</button>
+              <button type="button" data-filter="unexported" class="tab-btn">未导出 (<span id="countUnexported">0</span>)</button>
+              <button type="button" data-filter="exported" class="tab-btn">已导出 (<span id="countExported">0</span>)</button>
+              <button type="button" data-filter="gem" class="tab-btn">Gems (<span id="countGem">0</span>)</button>
+            </div>
+          </div>
+
+          <div class="toolbar-row toolbar-sub">
+            <div class="select-btns">
+              <button type="button" id="btnSelectUnexported" class="btn btn-xs">全选未导出</button>
+              <button type="button" id="btnSelectExported" class="btn btn-xs">全选已导出</button>
+              <button type="button" id="btnSelectVisible" class="btn btn-xs">全选当前列表</button>
+              <button type="button" id="btnClearSelection" class="btn btn-xs">取消全选</button>
+              <span class="keep-recent-group" title="保留当前列表最上面的 N 条对话不勾选，自动勾选其余更早的对话（方便清理旧历史）">
+                保留前
+                <input type="number" id="inputKeepRecentN" class="input keep-n-input" value="10" min="0" max="999" />
+                条
+                <button type="button" id="btnSelectOlderThanN" class="btn btn-xs">勾选其余旧对话</button>
+              </span>
+              <span class="shift-tip">支持按住 Shift 连选</span>
+            </div>
+
+            <label class="checkbox-inline" title="勾选后，即便列表里选中了已导出过的对话，批量导出时也会自动跳过，避免重复保存">
+              <input type="checkbox" id="chkSkipExported" checked />
+              <span>自动跳过已导出对话（防重复）</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Conversations Table -->
+        <div class="table-container">
+          <table class="chat-table">
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <input type="checkbox" id="chkHeaderAll" title="全选/取消当前可见项" />
+                </th>
+                <th class="col-index">#</th>
+                <th class="col-title">对话标题</th>
+                <th class="col-status">导出状态</th>
+                <th class="col-action">操作</th>
+              </tr>
+            </thead>
+            <tbody id="chatTableBody">
+              <tr class="empty-row">
+                <td colspan="5">
+                  <div class="empty-state">
+                    <div class="empty-title">尚未加载历史对话列表</div>
+                    <div class="empty-desc">点击右上角「扫描当前已加载列表」或「自动滚动加载全部历史」即可读取 Gemini 侧边栏记录。</div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Batch Action Footer & Live Progress -->
+        <div class="batch-footer">
+          <div class="batch-controls">
+            <div class="selection-summary">
+              已勾选 <strong id="selectedCount">0</strong> 条对话
+            </div>
+
+            <div class="export-controls-right">
+              <select id="selBatchMode" class="select">
+                <option value="zip">打包为单个 ZIP 下载（推荐）</option>
+                <option value="files">逐个下载独立 .md 文件</option>
+              </select>
+
+              <button id="btnStartBatch" class="btn btn-primary btn-lg" disabled>
+                🚀 开始批量导出
+              </button>
+              <button id="btnStopBatch" class="btn btn-danger btn-lg hidden">
+                ⏹ 停止并保存已导出部分
+              </button>
+
+              <span class="controls-divider"></span>
+
+              <button id="btnBatchDelete" class="btn btn-danger-outline btn-lg" disabled title="永久删除已勾选的 Gemini 云端对话历史">
+                🗑️ 批量删除选中
+              </button>
+              <button id="btnStopDelete" class="btn btn-danger btn-lg hidden">
+                ⏹ 停止删除
+              </button>
+            </div>
+          </div>
+
+          <div id="progressArea" class="progress-area hidden">
+            <div class="progress-meta">
+              <span id="progressText">准备导出...</span>
+              <span id="progressNumbers">0 / 0</span>
+            </div>
+            <div class="progress-track">
+              <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Format Settings & History Management -->
+      <aside class="side-column">
+        <section class="panel settings-panel">
+          <h2>2. Obsidian & Markdown 格式设置</h2>
+
+          <div class="form-group">
+            <label class="checkbox-row">
+              <input type="checkbox" id="setFrontmatter" checked />
+              <div>
+                <div class="label-title">添加 YAML Frontmatter 属性头</div>
+                <div class="label-desc">包含 title、id、url、messages、exported_at 与 tags</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="checkbox-row">
+              <input type="checkbox" id="setThinking" />
+              <div>
+                <div class="label-title">保留 Gemini 思考过程 (Thinking)</div>
+                <div class="label-desc">以 Obsidian 折叠块 <code>&gt; [!abstract]-</code> 保存</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="checkbox-row">
+              <input type="checkbox" id="setAutoScrollTop" checked />
+              <div>
+                <div class="label-title">自动上滚加载长对话顶部消息</div>
+                <div class="label-desc">防止超长对话前面的早期提问因懒加载缺失</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="field-label" for="setHeadingStyle">对话角色分隔样式</label>
+            <select id="setHeadingStyle" class="select full-width">
+              <option value="h2">## You / ## Gemini（推荐 Obsidian）</option>
+              <option value="h1"># You / # Gemini（原版经典样式）</option>
+              <option value="callout">&gt; [!question]+ You（Obsidian Callout）</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="field-label" for="setFilenamePattern">文件名模板</label>
+            <input
+              type="text"
+              id="setFilenamePattern"
+              class="input full-width"
+              value="{date}_{title}"
+              placeholder="{date}_{title}"
+            />
+            <div class="field-help">
+              可用变量：<code>{date}</code>、<code>{datetime}</code>、<code>{title}</code>、<code>{id}</code><br />
+              预览：<span id="filenamePreview" class="preview-code">2026-12-15_示例对话.md</span>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="field-label" for="setSubfolder">单文件导出子目录（相对于下载目录）</label>
+            <input
+              type="text"
+              id="setSubfolder"
+              class="input full-width"
+              value="Gemini-Exports"
+              placeholder="例如 Gemini-Exports（留空则直接存下载根目录）"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="checkbox-row">
+              <input type="checkbox" id="setFastRpcExport" checked />
+              <div>
+                <div class="label-title">⚡ 极速接口直拉模式（推荐，快 20 倍）</div>
+                <div class="label-desc">无需逐页刷新跳转，后台并发直拉原始 Markdown；特殊页面自动回退渲染提取</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="field-label" for="setBatchConcurrency">并发导出路数（极速模式下生效）</label>
+            <select id="setBatchConcurrency" class="select full-width">
+              <option value="1">1 路（顺序单线程）</option>
+              <option value="2">2 路并发</option>
+              <option value="3" selected>3 路并发（推荐：极速且最稳）</option>
+              <option value="4">4 路并发</option>
+              <option value="5">5 路并发（冲刺速度）</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="field-label" for="setBatchDelay">单路请求间隔（毫秒）</label>
+            <input
+              type="number"
+              id="setBatchDelay"
+              class="input full-width"
+              min="50"
+              max="10000"
+              step="50"
+              value="150"
+            />
+            <div class="field-help">极速模式建议 100~250ms；传统页面跳转模式建议 700ms+。</div>
+          </div>
+
+          <div id="settingsSavedHint" class="saved-hint hidden">✓ 设置已自动保存</div>
+        </section>
+
+        <section class="panel history-panel">
+          <h2>3. 防重复导出记录管理</h2>
+          <p class="hint">
+            本地已记录 <strong id="historyTotalCount">0</strong> 条已导出对话 ID。重装前可备份，或随时重置以重新全量导出。
+          </p>
+          <div class="history-btns">
+            <button type="button" id="btnExportHistoryJson" class="btn btn-secondary btn-sm">
+              导出记录 (.json)
+            </button>
+            <label class="btn btn-secondary btn-sm file-btn-label">
+              导入记录
+              <input type="file" id="inputImportHistoryJson" accept=".json" class="hidden" />
+            </label>
+            <button type="button" id="btnClearHistory" class="btn btn-danger-outline btn-sm">
+              清空全部记录
+            </button>
+          </div>
+        </section>
+
+        <section class="panel log-panel">
+          <div class="log-header">
+            <h2>运行日志</h2>
+            <button type="button" id="btnClearLog" class="link-btn">清空</button>
+          </div>
+          <div id="logBox" class="log-box"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Safety Confirmation Modal for Batch Delete -->
+  <div id="deleteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="deleteModalTitle">⚠️ 确认批量删除 Gemini 对话历史</h3>
+        <button type="button" id="btnCloseDeleteModal" class="modal-close" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="deleteModalSummary" class="modal-summary"></p>
+        <div id="deleteUnexportedWarn" class="modal-warn hidden"></div>
+        <div class="modal-preview-box">
+          <div class="modal-preview-label">即将永久删除的对话预览：</div>
+          <ul id="deletePreviewList" class="modal-preview-list"></ul>
+        </div>
+        <div class="modal-ack">
+          <label class="modal-ack-label" for="inputConfirmDelete">
+            此操作会从你的 Google Gemini 账号中<strong>永久移除</strong>上述对话且无法恢复。请输入 <code>DELETE</code> 以解锁确认删除：
+          </label>
+          <input
+            type="text"
+            id="inputConfirmDelete"
+            class="input full-width modal-ack-input"
+            placeholder="请输入 DELETE（全大写）"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCancelDelete" class="btn btn-secondary">取消</button>
+        <button type="button" id="btnConfirmDelete" class="btn btn-danger" disabled>
+          🗑️ 确认永久删除
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="lib/markdown.js"></script>
+  <script src="lib/zip.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

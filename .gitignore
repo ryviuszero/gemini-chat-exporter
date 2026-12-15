@@ -1,0 +1,12 @@
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Packaged extension artifacts & local exports
+*.zip
+*.crx
+*.pem
+*.log
